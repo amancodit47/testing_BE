@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import tempfile
 import threading
 import uuid
 from collections import Counter, defaultdict
@@ -49,7 +50,12 @@ class WorkspaceStore:
 
     def __init__(self, path: Path | None = None):
         self._lock = threading.Lock()
-        self._path = path or (Path(__file__).resolve().parents[2] / ".local_workspace_store.json")
+        default_path = (
+            Path(tempfile.gettempdir()) / "spot_the_fake_workspace_store.json"
+            if os.getenv("VERCEL")
+            else Path(__file__).resolve().parents[2] / ".local_workspace_store.json"
+        )
+        self._path = path or default_path
         self._scans: list[dict[str, Any]] = []
         self._threat_cache: dict[str, dict[str, Any]] = {}
         self._notifications: list[dict[str, Any]] = []
