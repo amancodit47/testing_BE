@@ -1,4 +1,4 @@
-import { checkURL, analyzePageSignals, reportSecurityOutcome, syncThreatCache, getThreatCacheEntryId } from "./api.js";
+import { checkURL, analyzePageSignals, reportSecurityOutcome, syncThreatCache, getThreatCacheEntryId, sendExtensionHeartbeat, syncWorkspaceThreatCache } from "./api.js";
 import { getExtensionSession, loginExtensionAccount, logoutExtensionAccount } from "./auth.mjs";
 import diagnostic from "./diagnostics.mjs";
 import { hasSensitiveUrlData, sanitizeUrlForAnalysis, sanitizeUrlForDisplay } from "./url-privacy.mjs";
@@ -719,19 +719,126 @@ async function removeSensitiveSessionBypasses() {
     }
 }
 
-chrome.runtime.onInstalled.addListener(() => restoreThreatRules().catch(console.error));
-chrome.runtime.onStartup.addListener(() => restoreThreatRules().catch(console.error));
+const STATS_STORAGE_KEY = "spotFakeExtensionStats";
+const DEFAULT_SETTINGS = {
+    spotFakeProtectionEnabled: true,
+    spotFakeAutoScan: true,
+    spotFakePolicyMode: "strict_block",
+    spotFakeNotificationsEnabled: true,
+    spotFakeExcludePrivateNetworks: false,
+    spotFakeDashboardUrl: "http://localhost:5173"
+};
+
+async function getProtectionSettings() {
+    const stored = await chrome.storage.sync.get(Object.keys(DEFAULT_SETTINGS));
+    return {
+        protectionEnabled: stored.spotFakeProtectionEnabled !== false,
+        autoScan: stored.spotFakeAutoScan !== false,
+        policyMode: ["strict_block", "warn_confirm", "advisory"].includes(stored.spotFakePolicyMode)
+            ? stored.spotFakePolicyMode
+            : "strict_block",
+        notificationsEnabled: stored.spotFakeNotificationsEnabled !== false,
+        excludePrivateNetworks: stored.spotFakeExcludePrivateNetworks === true,
+        dashboardUrl: typeof stored.spotFakeDashboardUrl === "string" && stored.spotFakeDashboardUrl
+            ? stored.spotFakeDashboardUrl
+            : "http://localhost:5173"
+    };
+}
+
+async function recordExtensionMetric(kind) {
+    try {
+        const stored = await chrome.storage.local.get(STATS_STORAGE_KEY);
+        const stats = stored[STATS_STORAGE_KEY] && typeof stored[STATS_STORAGE_KEY] === "object"
+            ? stored[STATS_STORAGE_KEY]
+            : { scansCount: 0, threatsBlockedCount: 0, warningsShownCount: 0, lastScanAt: null, lastSyncAt: null, lastHeartbeatAt: null };
+        const nowIso = new Date().toISOString();
+        if (kind === "scan") {
+            stats.scansCount = (stats.scansCount || 0) + 1;
+            stats.lastScanAt = nowIso;
+        } else if (kind === "blocked") {
+            stats.threatsBlockedCount = (stats.threatsBlockedCount || 0) + 1;
+        } else if (kind === "warning") {
+            stats.warningsShownCount = (stats.warningsShownCount || 0) + 1;
+        } else if (kind === "sync") {
+            stats.lastSyncAt = nowIso;
+        } else if (kind === "heartbeat") {
+            stats.lastHeartbeatAt = nowIso;
+        }
+        await chrome.storage.local.set({ [STATS_STORAGE_KEY]: stats });
+        return stats;
+    } catch {
+        return null;
+    }
+}
+
+async function updateTabBadge(tabId, result) {
+    if (!chrome.action?.setBadgeText || !Number.isInteger(tabId)) return;
+    try {
+        const level = String(result?.risk_level || "UNKNOWN").toUpperCase();
+        if (level === "HIGH") {
+            await chrome.action.setBadgeText({ tabId, text: "!" });
+            await chrome.action.setBadgeBackgroundColor({ tabId, color: "#b13838" });
+        } else if (level === "MEDIUM") {
+            await chrome.action.setBadgeText({ tabId, text: "?" });
+            await chrome.action.setBadgeBackgroundColor({ tabId, color: "#b45309" });
+        } else {
+            await chrome.action.setBadgeText({ tabId, text: "" });
+        }
+    } catch { /* ignore closed tab */ }
+}
+
+async function publishHeartbeat() {
+    try {
+        const [settings, rules, storedStats] = await Promise.all([
+            getProtectionSettings(),
+            chrome.declarativeNetRequest.getDynamicRules().catch(() => []),
+            chrome.storage.local.get(STATS_STORAGE_KEY)
+        ]);
+        const manifest = chrome.runtime.getManifest?.() || { version: "2.1.0" };
+        const stats = storedStats[STATS_STORAGE_KEY] || {};
+        const res = await sendExtensionHeartbeat({
+            extension_version: manifest.version || "2.1.0",
+            browser_info: navigator.userAgent || "Chrome",
+            protection_enabled: settings.protectionEnabled,
+            auto_scan: settings.autoScan,
+            policy_mode: settings.policyMode,
+            active_rules_count: rules.length,
+            last_sync: stats.lastSyncAt || null
+        });
+        if (res) await recordExtensionMetric("heartbeat");
+        return res;
+    } catch {
+        return null;
+    }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+    restoreThreatRules().catch(console.error);
+    void publishHeartbeat();
+});
+chrome.runtime.onStartup.addListener(() => {
+    restoreThreatRules().catch(console.error);
+    void publishHeartbeat();
+});
 chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === "sync" && changes.spotFakeExcludePrivateNetworks) {
         restoreThreatRules().catch(error => console.error("[Spot the Fake] Could not apply network-scope setting:", error));
+    }
+    if (areaName === "sync" && (changes.spotFakeProtectionEnabled || changes.spotFakeAutoScan || changes.spotFakePolicyMode || changes.spotFakeApiUrl)) {
+        void publishHeartbeat();
     }
 });
 restoreThreatRules().catch(error => console.error("[Spot the Fake] Could not restore threat rules:", error));
 removePersistedResultUrls().catch(() => {});
 removeSensitiveSessionBypasses().catch(() => {});
 chrome.alarms.create("spotFakeThreatCacheCleanup", { periodInMinutes: 60 });
+chrome.alarms.create("spotFakeExtensionHeartbeat", { periodInMinutes: 3 });
+void publishHeartbeat();
 void restoreOneTimeBypasses().catch(error => console.error("[Spot the Fake] Could not restore temporary bypasses:", error));
 chrome.alarms.onAlarm.addListener(alarm => {
+    if (alarm.name === "spotFakeExtensionHeartbeat") {
+        void publishHeartbeat();
+    }
     if (alarm.name === "spotFakeThreatCacheCleanup") {
         restoreThreatRules().catch(error => console.error("[Spot the Fake] Threat cleanup failed:", error));
     }
@@ -1176,6 +1283,72 @@ chrome.runtime.onMessage.addListener(
             handleAuthMessage(message, sender).then(sendResponse, error => sendResponse({ success: false, error: error.message || "Account action failed." }));
             return true;
         }
+        if (message?.type === "GET_EXTENSION_SUMMARY") {
+            (async () => {
+                const [settings, rules, stored] = await Promise.all([
+                    getProtectionSettings(),
+                    chrome.declarativeNetRequest.getDynamicRules().catch(() => []),
+                    chrome.storage.local.get([STATS_STORAGE_KEY, THREAT_CACHE_KEY])
+                ]);
+                const manifest = chrome.runtime.getManifest?.() || { version: "2.1.0" };
+                const threats = pruneThreats(stored[THREAT_CACHE_KEY]);
+                return {
+                    success: true,
+                    version: manifest.version || "2.1.0",
+                    settings,
+                    stats: stored[STATS_STORAGE_KEY] || { scansCount: 0, threatsBlockedCount: 0, warningsShownCount: 0, lastScanAt: null, lastSyncAt: null, lastHeartbeatAt: null },
+                    activeRulesCount: rules.length,
+                    cachedThreatsCount: Object.keys(threats).length
+                };
+            })().then(sendResponse, error => sendResponse({ success: false, error: error.message }));
+            return true;
+        }
+        if (message?.type === "SET_PROTECTION_SETTINGS") {
+            (async () => {
+                const patch = {};
+                if (typeof message.protectionEnabled === "boolean") patch.spotFakeProtectionEnabled = message.protectionEnabled;
+                if (typeof message.autoScan === "boolean") patch.spotFakeAutoScan = message.autoScan;
+                if (["strict_block", "warn_confirm", "advisory"].includes(message.policyMode)) patch.spotFakePolicyMode = message.policyMode;
+                if (typeof message.notificationsEnabled === "boolean") patch.spotFakeNotificationsEnabled = message.notificationsEnabled;
+                await chrome.storage.sync.set(patch);
+                const heartbeat = await publishHeartbeat();
+                return { success: true, settings: await getProtectionSettings(), heartbeatConnected: Boolean(heartbeat) };
+            })().then(sendResponse, error => sendResponse({ success: false, error: error.message }));
+            return true;
+        }
+        if (message?.type === "SYNC_WORKSPACE_NOW") {
+            (async () => {
+                const threats = await getThreats();
+                const syncResult = await syncWorkspaceThreatCache(threats);
+                if (syncResult) await recordExtensionMetric("sync");
+                const heartbeat = await publishHeartbeat();
+                return { success: true, syncResult, heartbeat };
+            })().then(sendResponse, error => sendResponse({ success: false, error: error.message }));
+            return true;
+        }
+        if (message?.type === "RESCAN_TAB") {
+            (async () => {
+                const tabId = message.tabId;
+                const tab = Number.isInteger(tabId) ? await chrome.tabs.get(tabId).catch(() => null) : null;
+                if (!tab?.url || isIgnoredBrowserURL(tab.url)) {
+                    return { success: false, error: "This browser page cannot be scanned remotely." };
+                }
+                if (isLocalDevelopmentURL(tab.url)) {
+                    const localRes = {
+                        allowed: true, risk_score: 0, risk_level: "LOW", risk_points: 0, phishing_probability: 0,
+                        reasons: ["Local loopback destinations are excluded from remote phishing analysis."]
+                    };
+                    await saveTabResult(tab.id, localRes);
+                    return { success: true, result: localRes };
+                }
+                const result = await checkURL(tab.url);
+                await saveTabResult(tab.id, result);
+                await updateTabBadge(tab.id, result);
+                if (!result.error) await recordExtensionMetric("scan");
+                return { success: true, result };
+            })().then(sendResponse, error => sendResponse({ success: false, error: error.message }));
+            return true;
+        }
         if (message?.type === "CREATE_CHECK_BEFORE") {
             createCheckBeforeTab(message.targetUrl, sender).then(sendResponse, error => sendResponse({ success: false, error: error.message || "Could not start the destination check." }));
             return true;
@@ -1362,11 +1535,16 @@ async function showThreatPage(tabId, url, ruleId, token, correlationId = undefin
 
 async function showTransientThreatPage(tabId, url, result, token) {
     if (!navigation.claimRedirect(tabId, url, token)) return;
+    const riskLevel = ["LOW", "MEDIUM", "HIGH"].includes(result.risk_level) ? result.risk_level : "HIGH";
+    const domainInfo = result.domain_intelligence || {};
     const query = new URLSearchParams({
         url: sanitizeUrlForDisplay(url),
-        level: "HIGH",
-        score: String(result.risk_points),
-        reasons: JSON.stringify(result.reasons.filter(reason => typeof reason === "string").slice(0, 10))
+        level: riskLevel,
+        score: String(result.risk_points ?? 0),
+        domain: String(domainInfo.domain || ""),
+        domainAge: domainInfo.domain_age_days != null ? String(domainInfo.domain_age_days) : "Unknown",
+        domainRisk: String(domainInfo.domain_age_risk || "UNKNOWN"),
+        reasons: JSON.stringify((result.reasons || []).filter(reason => typeof reason === "string").slice(0, 10))
     });
     try {
         await chrome.tabs.update(tabId, {
@@ -1377,7 +1555,7 @@ async function showTransientThreatPage(tabId, url, result, token) {
         throw error;
     }
     if (result.scan_reference) void reportSecurityOutcome(result.scan_reference, "warning");
-    await diagnostic("warning_page_redirected", { url, risk_level: "HIGH", risk_points: result.risk_points, source: "transient_high_confidence" });
+    await diagnostic("warning_page_redirected", { url, risk_level: riskLevel, risk_points: result.risk_points, source: "transient_warning" });
 }
 
 /* --------------------------------
@@ -1542,6 +1720,11 @@ chrome.webNavigation.onBeforeNavigate.addListener(
         }
 
         try {
+            const settings = await getProtectionSettings();
+            if (!settings.protectionEnabled || !settings.autoScan) {
+                return;
+            }
+
             const now = Date.now();
             const analysisKey = sanitizeUrlForAnalysis(normalized) || normalized;
             let result = recentResults.get(analysisKey);
@@ -1558,6 +1741,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(
                     result: result.error ? "unknown" : "received", source: "url_precheck"
                 });
                 if (!result.error) {
+                    void recordExtensionMetric("scan");
                     for (const [key, item] of recentResults) {
                         if (item.expiresAt <= now) recentResults.delete(key);
                     }
@@ -1575,6 +1759,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(
             }
 
             await saveTabResult(tabId, result);
+            await updateTabBadge(tabId, result);
 
             const confirmed = isConfirmedThreat(result);
             await diagnostic("risk_decision", {
@@ -1588,11 +1773,19 @@ chrome.webNavigation.onBeforeNavigate.addListener(
                 decision: result.error ? "unknown" : confirmed ? "confirmed_threat" : "allowed_or_uncertain"
             });
 
+            if (settings.policyMode === "advisory") {
+                return;
+            }
+
             await addConfirmedDomains(result);
             if (confirmed) {
+                void recordExtensionMetric("blocked");
                 try {
                     const threat = await addThreat(normalized, result, {
                         tabId, navigationGeneration: navigationToken, correlationId: eventCorrelationId
+                    });
+                    void syncWorkspaceThreatCache({ [normalized]: threat || { url: normalized, risk_level: "HIGH", kind: "url", reasons: result.reasons } }).then(res => {
+                        if (res) void recordExtensionMetric("sync");
                     });
                     if (threat) await showThreatPage(tabId, url, threat.rule_id, navigationToken, eventCorrelationId, "confirmed_threat");
                     else await showTransientThreatPage(tabId, url, result, navigationToken);
@@ -1600,6 +1793,9 @@ chrome.webNavigation.onBeforeNavigate.addListener(
                     console.error("[Spot the Fake] Could not persist DNR threat rule:", error);
                     await showTransientThreatPage(tabId, url, result, navigationToken);
                 }
+            } else if (result.risk_level === "MEDIUM" && settings.policyMode === "warn_confirm") {
+                void recordExtensionMetric("warning");
+                await showTransientThreatPage(tabId, url, result, navigationToken);
             }
         } catch (error) {
             console.error(

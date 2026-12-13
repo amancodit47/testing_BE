@@ -20,6 +20,7 @@ from app.api.page_analysis import router as page_analysis_router
 from app.api.auth import router as auth_router
 from app.api.security_events import router as security_events_router
 from app.api.threat_cache import router as threat_cache_router
+from app.api.platform import router as platform_router
 from app.services.authentication import allowed_origins, authentication_ready, configure_auth_store
 from ml.inference.url_model import MODEL_PATH, url_phishing_model
 
@@ -90,7 +91,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(allowed_origins()),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Accept", "Authorization", "Content-Type", "X-CSRF-Token"],
 )
 
@@ -101,6 +102,7 @@ app.include_router(page_analysis_router)
 app.include_router(auth_router)
 app.include_router(security_events_router)
 app.include_router(threat_cache_router)
+app.include_router(platform_router)
 
 
 @app.exception_handler(RequestValidationError)

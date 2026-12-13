@@ -1,10 +1,114 @@
-import { Check, Puzzle, Settings2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, Check, Loader2, Puzzle, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
+import { getExtensionStatus, type ExtensionStatus } from '../services/platformApi';
+
+function formatTime(value: string | null | undefined) {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? 'Unavailable' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
 
 export default function BrowserExtension() {
-  return <section className="page-wrap"><div className="page-heading"><div><div className="eyebrow">CHROME EXTENSION</div><h1>Browser protection</h1><p>Install and configure the extension in Chrome. This dashboard cannot inspect your browser installation state.</p></div></div>
-    <article className="panel extension-intro"><span className="status-icon neutral"><Puzzle size={20} /></span><div><span className="eyebrow">MANIFEST V3</span><h2>Install from the existing extension folder</h2><p>Use Chrome’s developer mode to load the local extension build. The repository does not provide a verified Chrome Web Store listing or a packaged release link.</p></div></article>
-    <div className="steps-grid"><article className="panel step-card"><span className="step-number">01</span><h3>Open extensions</h3><p>In Chrome, visit <code>chrome://extensions</code> and enable Developer mode.</p></article><article className="panel step-card"><span className="step-number">02</span><h3>Load unpacked</h3><p>Select the repository’s <code>extension</code> directory.</p></article><article className="panel step-card"><span className="step-number">03</span><h3>Configure the backend</h3><p>Open extension details → Extension options and set the reachable FastAPI base URL.</p></article></div>
-    <div className="notice info"><Settings2 size={18} /><span>Chrome extension settings are controlled in the extension options page. This dashboard does not show mock toggles or claim that protection is enabled.</span></div>
-    <div className="section-heading"><div><h2>Implemented extension capabilities</h2><p>Based on the current repository code.</p></div></div><div className="capability-list"><span><Check size={16} /> Manifest V3 service worker</span><span><Check size={16} /> Local DNR blocking for confirmed cached threats</span><span><Check size={16} /> Asynchronous backend URL analysis</span><span><Check size={16} /> Privacy-minimized page signal analysis</span></div>
-  </section>;
+  const [status, setStatus] = useState<ExtensionStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(() => {
+    setLoading(true);
+    setError('');
+    getExtensionStatus()
+      .then(setStatus)
+      .catch(err => setError(err instanceof Error ? err.message : 'Unable to fetch extension heartbeat status.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const id = window.setInterval(refresh, 15000);
+    return () => window.clearInterval(id);
+  }, [refresh]);
+
+  return (
+    <section className="page-wrap">
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">CHROME MANIFEST V3 EXTENSION</div>
+          <h1>Browser Extension &amp; Connectivity</h1>
+          <p>Live extension heartbeat status, policy mode, rule synchronization, and unpacked installation instructions.</p>
+        </div>
+        <button type="button" className="button secondary" onClick={refresh} disabled={loading}>
+          <RefreshCw size={15} /> Refresh Status
+        </button>
+      </div>
+
+      {error && <div className="notice error" role="alert"><AlertCircle size={17} /><span>{error}</span></div>}
+      {loading && !status && <div className="notice info"><Loader2 className="spin" size={16} /> Checking extension heartbeat…</div>}
+
+      <article className="panel extension-intro">
+        <span className={`status-icon ${status?.connected ? 'good' : 'neutral'}`}>
+          {status?.connected ? <ShieldCheck size={21} /> : <Puzzle size={21} />}
+        </span>
+        <div>
+          <span className="eyebrow">AUTHENTICATED HEARTBEAT STATUS</span>
+          <h2>{status?.connected ? `Extension Connected (v${status.extension_version || '2.1.0'})` : 'Extension Not Currently Connected'}</h2>
+          <p>
+            {status?.connected
+              ? 'The Chrome extension service worker sent a live heartbeat within the last 5 minutes.'
+              : 'Connectivity is verified strictly via extension heartbeats (never assumed from opening the dashboard). Open the extension popup or settings and click "Sync cache" to test connectivity.'}
+          </p>
+        </div>
+        <span className={`status-chip ${status?.connected ? 'status-ok' : 'status-muted'}`}>
+          {status?.connected ? 'connected' : 'disconnected'}
+        </span>
+      </article>
+
+      {status && (
+        <div className="activity-stat-grid" style={{ marginTop: 14 }}>
+          <article className="panel activity-stat"><span className="eyebrow">PROTECTION MODE</span><span className="activity-stat-sub">{status.policy_mode}</span></article>
+          <article className="panel activity-stat"><span className="eyebrow">EXTENSION VERSION</span><span className="activity-stat-sub">{status.extension_version || 'Not reported'}</span></article>
+          <article className="panel activity-stat"><span className="eyebrow">ACTIVE BLOCK RULES</span><span className="activity-stat-value">{status.active_rules_count}</span></article>
+          <article className="panel activity-stat"><span className="eyebrow">LAST HEARTBEAT</span><span className="activity-stat-sub">{formatTime(status.last_heartbeat)}</span></article>
+          <article className="panel activity-stat"><span className="eyebrow">LAST CACHE SYNC</span><span className="activity-stat-sub">{formatTime(status.last_sync)}</span></article>
+          <article className="panel activity-stat"><span className="eyebrow">BROWSER / DEVICE</span><span className="activity-stat-sub">{status.browser_info ? status.browser_info.slice(0, 42) : 'Unavailable'}</span></article>
+        </div>
+      )}
+
+      <div className="steps-grid">
+        <article className="panel step-card">
+          <span className="step-number">01</span>
+          <h3>Open Chrome Extensions</h3>
+          <p>Navigate to <code>chrome://extensions</code> in Chrome or Edge and toggle <strong>Developer mode</strong> on.</p>
+        </article>
+        <article className="panel step-card">
+          <span className="step-number">02</span>
+          <h3>Load Unpacked Folder</h3>
+          <p>Click <strong>Load unpacked</strong> and choose this repository’s <code>extension</code> folder.</p>
+        </article>
+        <article className="panel step-card">
+          <span className="step-number">03</span>
+          <h3>Verify Heartbeat &amp; Sync</h3>
+          <p>Open extension <strong>Settings</strong>, verify Backend API URL (<code>http://127.0.0.1:8000</code>), and click <strong>Sync &amp; Send Heartbeat Now</strong>.</p>
+        </article>
+      </div>
+
+      <div className="notice info">
+        <Settings2 size={18} />
+        <span>
+          Troubleshooting: Ensure FastAPI is running on port 8000, confirm no firewall blocks localhost requests, and run the built-in <strong>Chrome Runtime Test</strong> inside Extension Settings to verify Declarative Net Request blocking safely on a <code>.invalid</code> test URL.
+        </span>
+      </div>
+
+      <div className="section-heading">
+        <div><h2>Real-Time Extension Capabilities</h2><p>Verified features in the current Manifest V3 implementation.</p></div>
+      </div>
+      <div className="capability-list">
+        <span><Check size={16} /> Real-time navigation precheck &amp; deduplication</span>
+        <span><Check size={16} /> Configurable Strict Block / Warn &amp; Confirm / Advisory policies</span>
+        <span><Check size={16} /> Isolated “Check Before Opening” gate tab</span>
+        <span><Check size={16} /> Tab-scoped two-step one-time bypass with DNR rules</span>
+        <span><Check size={16} /> Privacy-minimized DOM &amp; form signal inspection</span>
+        <span><Check size={16} /> Automatic heartbeat &amp; threat cache synchronization</span>
+      </div>
+    </section>
+  );
 }

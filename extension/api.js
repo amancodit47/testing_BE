@@ -218,4 +218,56 @@ async function analyzePageSignals(url, signals) {
     }
 }
 
-export { checkURL, analyzePageSignals, reportSecurityOutcome, syncThreatCache, getThreatCacheEntryId };
+async function sendExtensionHeartbeat(state) {
+    try {
+        const apiUrl = await getAPIUrl();
+        const response = await fetch(`${apiUrl}/api/v1/extension/heartbeat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(state),
+            signal: AbortSignal.timeout(5000)
+        });
+        if (!response.ok) return null;
+        return await response.json();
+    } catch {
+        return null;
+    }
+}
+
+async function syncWorkspaceThreatCache(threats) {
+    try {
+        const entries = await Promise.all(Object.values(threats || {})
+            .filter(threat => threat && typeof threat.url === "string")
+            .slice(0, 500)
+            .map(async threat => {
+                const cache_id = await getThreatCacheEntryId(threat.url);
+                let hostname = threat.url;
+                if (threat.kind === "url") {
+                    try { hostname = new URL(threat.url).hostname; } catch { /* keep raw */ }
+                }
+                return {
+                    cache_id,
+                    hostname,
+                    category: threat.kind === "domain" ? "phishing" : "phishing",
+                    risk_level: threat.risk_level || "HIGH",
+                    reasons: Array.isArray(threat.reasons) ? threat.reasons.slice(0, 5) : [],
+                    risk_score: Number.isFinite(threat.risk_points) ? Math.min(100, threat.risk_points * 12) : 85,
+                    expires_at: threat.expires_at ? new Date(threat.expires_at).toISOString() : undefined,
+                };
+            }));
+        if (!entries.length) return { accepted: 0, synced_at: new Date().toISOString() };
+        const apiUrl = await getAPIUrl();
+        const response = await fetch(`${apiUrl}/api/v1/workspace/threat-cache/sync`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ entries }),
+            signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) return null;
+        return await response.json();
+    } catch {
+        return null;
+    }
+}
+
+export { checkURL, analyzePageSignals, reportSecurityOutcome, syncThreatCache, getThreatCacheEntryId, sendExtensionHeartbeat, syncWorkspaceThreatCache, getAPIUrl };

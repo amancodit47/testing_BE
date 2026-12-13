@@ -1,19 +1,86 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spot the Fake</title><link rel="stylesheet" href="ui.css"></head>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Spot the Fake</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
 <body class="popup-body">
-  <header class="popup-header"><span class="popup-mark" aria-hidden="true">S</span><div><h1>Spot the Fake</h1><p>Browser threat protection</p></div></header>
-  <section class="extension-status" aria-live="polite"><span class="status-dot"></span><div><strong id="protectionStatus">Checking extension status</strong><small id="backendStatus">Checking analysis service</small><small id="accountFeatureStatus">Checking account features</small></div></section>
-  <form class="popup-section check-before-form" id="checkBeforeForm" novalidate>
+  <header class="popup-header">
+    <div class="popup-brand">
+      <span class="popup-mark" aria-hidden="true">S</span>
+      <div>
+        <h1>Spot the Fake</h1>
+        <p id="versionLabel">Browser threat protection</p>
+      </div>
+    </div>
+    <span id="protectionBadge" class="badge-pill badge-active">Checking</span>
+  </header>
+
+  <section class="popup-card" aria-live="polite">
+    <div class="status-row">
+      <span class="status-label">Backend API</span>
+      <span id="backendStatus" class="status-value">Checking…</span>
+    </div>
+    <div class="status-row">
+      <span class="status-label">Last Sync</span>
+      <span id="syncStatus" class="status-value">Pending</span>
+    </div>
+    <div class="status-row quick-controls">
+      <label class="toggle-switch">
+        <input id="toggleProtection" type="checkbox" checked>
+        <span>Real-time protection</span>
+      </label>
+      <select id="policySelect" class="policy-select" aria-label="Protection policy">
+        <option value="strict_block">Strict Block</option>
+        <option value="warn_confirm">Warn &amp; Confirm</option>
+        <option value="advisory">Advisory Only</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="popup-card">
+    <div class="popup-site-head">
+      <span class="section-label">CURRENT WEBSITE</span>
+      <button id="rescanTabButton" type="button" class="popup-btn secondary">Rescan tab</button>
+    </div>
+    <p class="popup-url" id="currentUrl">Checking current tab…</p>
+    <p class="popup-risk" id="riskLevel">Not scanned yet</p>
+    <p class="popup-message" id="riskMessage">Waiting for URL analysis.</p>
+  </section>
+
+  <div class="popup-stats-grid" aria-label="Extension statistics">
+    <div class="popup-stat-box">
+      <strong id="statScans">0</strong>
+      <span>Scanned</span>
+    </div>
+    <div class="popup-stat-box">
+      <strong id="statBlocked">0</strong>
+      <span>Blocked</span>
+    </div>
+    <div class="popup-stat-box">
+      <strong id="statRules">0</strong>
+      <span>Block Rules</span>
+    </div>
+  </div>
+
+  <form class="popup-card check-before-form" id="checkBeforeForm" novalidate>
     <label class="section-label" for="checkBeforeUrl">CHECK BEFORE OPENING</label>
     <input id="checkBeforeUrl" type="url" inputmode="url" autocomplete="url" maxlength="4096" placeholder="https://website.example/path" aria-describedby="checkBeforeHelp checkBeforeStatus">
-    <p id="checkBeforeHelp" class="popup-message">Check a destination in a protected tab before it loads.</p>
-    <button id="checkBeforeButton" type="submit">Check before opening</button>
+    <div class="check-before-actions">
+      <button id="checkBeforeButton" type="submit" class="popup-btn primary">Check safely</button>
+      <button id="syncNowButton" type="button" class="popup-btn secondary">Sync cache</button>
+    </div>
+    <p id="checkBeforeHelp" class="popup-message">Analyze a destination in an isolated gate tab before opening it.</p>
     <p id="checkBeforeStatus" class="popup-message" role="status" aria-live="polite"></p>
   </form>
-  <section class="popup-section"><span class="section-label">CURRENT WEBSITE</span><p class="popup-url" id="currentUrl">Checking current tab…</p></section>
-  <section class="popup-section"><span class="section-label">LATEST RESULT</span><p class="popup-risk" id="riskLevel">Not scanned yet</p><p class="popup-message" id="riskMessage">Waiting for URL analysis.</p></section>
-  <footer class="popup-footer"><span id="ruleStatus">Checking local block rules</span><a href="options.html" target="_blank">Settings</a></footer>
+
+  <footer class="popup-footer">
+    <a id="openDashboardLink" href="http://localhost:5173" target="_blank">Open Dashboard</a>
+    <a href="options.html" target="_blank">Extension Settings</a>
+  </footer>
+
   <script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -55,4 +55,5 @@ extension/_metadata/
 Thumbs.db
 backend/.local_auth_store.json
 backend/.local_dev_signing_key
+backend/.local_workspace_store.json
 

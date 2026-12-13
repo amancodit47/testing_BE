@@ -101,6 +101,12 @@ def precheck(request: PrecheckRequest, http_request: Request):
         "search_context": search_context,
     }
     user = optional_authenticated_user(http_request)
+    req_origin = (http_request.headers.get("origin") or "").lower()
+    inferred_source = (
+        "extension"
+        if (getattr(http_request.state, "auth_transport", None) == "bearer" or req_origin.startswith("chrome-extension://"))
+        else "dashboard"
+    )
     if user:
         source = "extension" if getattr(http_request.state, "auth_transport", None) == "bearer" else "dashboard"
         try:
@@ -110,4 +116,9 @@ def precheck(request: PrecheckRequest, http_request: Request):
         except SecurityEventStoreUnavailable:
             # Detection remains available even when the event store is down.
             response["scan_reference"] = None
+    try:
+        from app.services.workspace_store import workspace_store
+        workspace_store.record_scan({**response, "target_url": url}, source=inferred_source)
+    except Exception:
+        pass
     return response

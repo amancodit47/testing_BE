@@ -1,84 +1,85 @@
 "use strict";
 
 const DEFAULT_API_URL = "http://127.0.0.1:8000";
+const DEFAULT_DASHBOARD_URL = "http://localhost:5173";
+
 const apiUrlInput = document.getElementById("apiUrl");
+const dashboardUrlInput = document.getElementById("dashboardUrl");
+const protectionEnabledInput = document.getElementById("protectionEnabled");
+const autoScanInput = document.getElementById("autoScan");
+const notificationsEnabledInput = document.getElementById("notificationsEnabled");
+const policyModeSelect = document.getElementById("policyMode");
 const excludePrivateNetworksInput = document.getElementById("excludePrivateNetworks");
 const status = document.getElementById("status");
-const accountStatus = document.getElementById("accountStatus");
-const accountForm = document.getElementById("accountForm");
-const accountEmail = document.getElementById("accountEmail");
-const accountPassword = document.getElementById("accountPassword");
-const accountLogin = document.getElementById("accountLogin");
-const accountLogout = document.getElementById("accountLogout");
-const accountFeatureNotice = document.getElementById("accountFeatureNotice");
-const accountSignInAvailable = false;
+const syncResultStatus = document.getElementById("syncResultStatus");
 
-async function refreshAccountStatus() {
+function formatTime(iso) {
+    if (!iso) return "Not yet";
+    const d = new Date(iso);
+    return Number.isNaN(d.valueOf()) ? "Not yet" : d.toLocaleString();
+}
+
+async function refreshTelemetry() {
     try {
-        const result = await chrome.runtime.sendMessage({ type: "AUTH_STATUS" });
-        if (!result?.success) throw new Error(result?.error || "Could not read account status.");
-        accountStatus.textContent = result.connected ? `Connected as ${result.user.email}.` : "No account is connected.";
-        accountFeatureNotice.textContent = result.connected
-            ? "Account activity and cloud threat-cache sync require this account and a reachable backend. Local protection remains active independently."
-            : "Account activity and cloud threat-cache sync require sign-in. Extension sign-in is temporarily unavailable; local protection and URL scanning continue without an account.";
-        accountLogin.hidden = result.connected;
-        accountLogin.disabled = true;
-        accountEmail.disabled = true;
-        accountPassword.disabled = true;
-        accountLogout.hidden = !result.connected;
-        accountEmail.hidden = result.connected;
-        accountPassword.hidden = result.connected;
-        accountForm.querySelectorAll("label").forEach(label => { label.hidden = result.connected; });
+        const summary = await chrome.runtime.sendMessage({ type: "GET_EXTENSION_SUMMARY" });
+        if (!summary?.success) return;
+        document.getElementById("telVersion").textContent = `v${summary.version}`;
+        document.getElementById("telHeartbeat").textContent = formatTime(summary.stats?.lastHeartbeatAt);
+        document.getElementById("telSync").textContent = formatTime(summary.stats?.lastSyncAt);
+        document.getElementById("telRules").textContent = String(summary.activeRulesCount ?? 0);
+        document.getElementById("telCached").textContent = String(summary.cachedThreatsCount ?? 0);
+        document.getElementById("telScans").textContent = String(summary.stats?.scansCount ?? 0);
+
+        protectionEnabledInput.checked = summary.settings.protectionEnabled;
+        autoScanInput.checked = summary.settings.autoScan;
+        notificationsEnabledInput.checked = summary.settings.notificationsEnabled;
+        policyModeSelect.value = summary.settings.policyMode;
+        excludePrivateNetworksInput.checked = summary.settings.excludePrivateNetworks;
+        dashboardUrlInput.value = summary.settings.dashboardUrl || DEFAULT_DASHBOARD_URL;
     } catch {
-        accountStatus.textContent = "Account status is unavailable. Check that the extension service worker is running.";
-        accountFeatureNotice.textContent = "Account activity and cloud threat-cache sync are temporarily unavailable. Local protection and URL scanning continue without an account.";
-        accountLogin.disabled = true;
-        accountEmail.disabled = true;
-        accountPassword.disabled = true;
+        document.getElementById("telemetryNote").textContent = "Could not reach extension service worker.";
     }
 }
 
-accountForm.addEventListener("submit", async event => {
-    event.preventDefault();
-    if (!accountSignInAvailable) {
-        accountStatus.textContent = "Extension sign-in is temporarily unavailable.";
-        return;
-    }
-    const email = accountEmail.value.trim();
-    const password = accountPassword.value;
-    accountPassword.value = "";
-    accountLogin.disabled = true;
-    accountStatus.textContent = "Signing in…";
-    try {
-        const result = await chrome.runtime.sendMessage({ type: "AUTH_LOGIN", email, password });
-        if (!result?.success) throw new Error(result?.error || "Sign-in failed.");
-        accountEmail.value = result.user?.email || email;
-        await refreshAccountStatus();
-    } catch (error) {
-        accountStatus.textContent = error.message || "Sign-in failed.";
-    } finally {
-        accountPassword.value = "";
-        accountLogin.disabled = !accountSignInAvailable;
-    }
-});
-
-accountLogout.addEventListener("click", async () => {
-    accountLogout.disabled = true;
-    try {
-        const result = await chrome.runtime.sendMessage({ type: "AUTH_LOGOUT" });
-        if (!result?.success) throw new Error(result?.error || "Could not disconnect account.");
-        accountStatus.textContent = result.serverRevoked ? "Account disconnected and session revoked." : "Disconnected on this browser. The backend could not be reached to confirm revocation.";
-        await refreshAccountStatus();
-    } catch (error) {
-        accountStatus.textContent = error.message || "Could not disconnect account.";
-    } finally { accountLogout.disabled = false; }
-});
-
-refreshAccountStatus();
-
-chrome.storage.sync.get(["spotFakeApiUrl", "spotFakeExcludePrivateNetworks"]).then((stored) => {
+chrome.storage.sync.get([
+    "spotFakeApiUrl",
+    "spotFakeDashboardUrl",
+    "spotFakeExcludePrivateNetworks",
+    "spotFakeProtectionEnabled",
+    "spotFakeAutoScan",
+    "spotFakeNotificationsEnabled",
+    "spotFakePolicyMode"
+]).then((stored) => {
     apiUrlInput.value = stored.spotFakeApiUrl || DEFAULT_API_URL;
+    dashboardUrlInput.value = stored.spotFakeDashboardUrl || DEFAULT_DASHBOARD_URL;
     excludePrivateNetworksInput.checked = stored.spotFakeExcludePrivateNetworks === true;
+    protectionEnabledInput.checked = stored.spotFakeProtectionEnabled !== false;
+    autoScanInput.checked = stored.spotFakeAutoScan !== false;
+    notificationsEnabledInput.checked = stored.spotFakeNotificationsEnabled !== false;
+    policyModeSelect.value = ["strict_block", "warn_confirm", "advisory"].includes(stored.spotFakePolicyMode)
+        ? stored.spotFakePolicyMode
+        : "strict_block";
+});
+
+refreshTelemetry();
+
+document.getElementById("syncNowBtn").addEventListener("click", async (event) => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    syncResultStatus.textContent = "Sending heartbeat & syncing cache…";
+    try {
+        const res = await chrome.runtime.sendMessage({ type: "SYNC_WORKSPACE_NOW" });
+        if (res?.success && res.heartbeat) {
+            syncResultStatus.textContent = `Connected! Synced ${res.syncResult?.accepted ?? 0} threat entries.`;
+        } else {
+            syncResultStatus.textContent = "Backend unreachable. Check the Backend API URL below.";
+        }
+        await refreshTelemetry();
+    } catch {
+        syncResultStatus.textContent = "Sync failed.";
+    } finally {
+        btn.disabled = false;
+    }
 });
 
 const developerTest = document.getElementById("developerTest");
@@ -105,19 +106,29 @@ document.getElementById("runDeveloperTest").addEventListener("click", async even
 document.getElementById("settingsForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
-        const parsed = new URL(apiUrlInput.value.trim());
-        const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-        if (!["http:", "https:"].includes(parsed.protocol) ||
-            (parsed.protocol !== "https:" && !localHost)) {
+        const parsedApi = new URL(apiUrlInput.value.trim());
+        const localApi = ["localhost", "127.0.0.1", "[::1]"].includes(parsedApi.hostname);
+        if (!["http:", "https:"].includes(parsedApi.protocol) || (parsedApi.protocol !== "https:" && !localApi)) {
             throw new Error("Use HTTPS, or HTTP for a local development backend.");
         }
+        const parsedDash = new URL(dashboardUrlInput.value.trim() || DEFAULT_DASHBOARD_URL);
+        if (!["http:", "https:"].includes(parsedDash.protocol)) {
+            throw new Error("Enter a valid Dashboard URL.");
+        }
         await chrome.storage.sync.set({
-            spotFakeApiUrl: parsed.origin,
-            spotFakeExcludePrivateNetworks: excludePrivateNetworksInput.checked
+            spotFakeApiUrl: parsedApi.origin,
+            spotFakeDashboardUrl: parsedDash.origin,
+            spotFakeExcludePrivateNetworks: excludePrivateNetworksInput.checked,
+            spotFakeProtectionEnabled: protectionEnabledInput.checked,
+            spotFakeAutoScan: autoScanInput.checked,
+            spotFakeNotificationsEnabled: notificationsEnabledInput.checked,
+            spotFakePolicyMode: policyModeSelect.value
         });
-        apiUrlInput.value = parsed.origin;
-        status.textContent = "Settings saved.";
-    } catch {
-        status.textContent = "Enter a valid HTTP or HTTPS backend URL.";
+        apiUrlInput.value = parsedApi.origin;
+        dashboardUrlInput.value = parsedDash.origin;
+        status.textContent = "Settings saved and synchronized.";
+        await refreshTelemetry();
+    } catch (err) {
+        status.textContent = err?.message || "Enter a valid HTTP or HTTPS URL.";
     }
 });

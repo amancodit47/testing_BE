@@ -83,7 +83,7 @@ def analyze_page_endpoint(request: PageAnalysisRequest):
         scoring_features=scoring_features,
     )
 
-    return {
+    result_payload = {
         "url": url,
         "allowed": risk["allowed"],
         "risk_level": risk["risk_level"],
@@ -95,3 +95,9 @@ def analyze_page_endpoint(request: PageAnalysisRequest):
         "page_analysis": page_analysis,
         "search_context": search_context,
     }
+    try:
+        from app.services.workspace_store import workspace_store
+        workspace_store.record_scan({**result_payload, "target_url": url}, source="extension")
+    except Exception:
+        pass
+    return result_payload
