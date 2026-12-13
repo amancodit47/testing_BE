@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: spot-the-fake-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: AUTH_REGISTRATION_ENABLED
+        value: "false"
+      - key: MONGODB_DATABASE
+        value: spot_the_fake
+      - key: AUTH_SIGNING_KEY
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false

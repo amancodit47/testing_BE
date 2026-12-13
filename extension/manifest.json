@@ -3,6 +3,11 @@
   "name": "Spot the Fake",
   "version": "2.1.0",
   "description": "Phishing protection using URL and page signals.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "minimum_chrome_version": "106",
   "permissions": [
     "declarativeNetRequest",
@@ -46,8 +51,12 @@
     }
   ],
   "action": {
-  "default_title": "Spot the Fake",
-  "default_popup": "popup.html"
-},
+    "default_title": "Spot the Fake",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
   "options_page": "options.html"
 }

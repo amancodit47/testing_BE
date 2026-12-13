@@ -1,6 +1,5 @@
 import { AlertTriangle, CheckCircle2, Download, Eye, HelpCircle, RotateCcw, ShieldAlert } from 'lucide-react';
-import type { CompleteScanResult } from '../services/platformApi';
-import { downloadScanReport } from './ScanReportModal';
+import { downloadScanReport, type CompleteScanResult } from '../services/platformApi';
 
 export default function ScanResult({
   result,

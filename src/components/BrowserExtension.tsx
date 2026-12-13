@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Check, Loader2, Puzzle, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Download, Loader2, Puzzle, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
 import { getExtensionStatus, type ExtensionStatus } from '../services/platformApi';
 
 function formatTime(value: string | null | undefined) {
@@ -34,11 +34,20 @@ export default function BrowserExtension() {
         <div>
           <div className="eyebrow">CHROME MANIFEST V3 EXTENSION</div>
           <h1>Browser Extension &amp; Connectivity</h1>
-          <p>Live extension heartbeat status, policy mode, rule synchronization, and unpacked installation instructions.</p>
+          <p>Download the extension package, inspect live heartbeat telemetry, and configure browser protection.</p>
         </div>
-        <button type="button" className="button secondary" onClick={refresh} disabled={loading}>
-          <RefreshCw size={15} /> Refresh Status
-        </button>
+        <div className="toolbar-actions">
+          <a
+            href="/spot-the-fake-extension.zip"
+            download="spot-the-fake-extension.zip"
+            className="button primary"
+          >
+            <Download size={15} /> Download Extension (.zip)
+          </a>
+          <button type="button" className="button secondary" onClick={refresh} disabled={loading}>
+            <RefreshCw size={15} /> Refresh Status
+          </button>
+        </div>
       </div>
 
       {error && <div className="notice error" role="alert"><AlertCircle size={17} /><span>{error}</span></div>}
@@ -76,18 +85,26 @@ export default function BrowserExtension() {
       <div className="steps-grid">
         <article className="panel step-card">
           <span className="step-number">01</span>
-          <h3>Open Chrome Extensions</h3>
-          <p>Navigate to <code>chrome://extensions</code> in Chrome or Edge and toggle <strong>Developer mode</strong> on.</p>
+          <h3>Download &amp; Extract ZIP</h3>
+          <p>Download the ready-to-unpack bundle and extract it to a local folder.</p>
+          <a
+            href="/spot-the-fake-extension.zip"
+            download="spot-the-fake-extension.zip"
+            className="button secondary"
+            style={{ marginTop: 12 }}
+          >
+            <Download size={14} /> spot-the-fake-extension.zip
+          </a>
         </article>
         <article className="panel step-card">
           <span className="step-number">02</span>
-          <h3>Load Unpacked Folder</h3>
-          <p>Click <strong>Load unpacked</strong> and choose this repository’s <code>extension</code> folder.</p>
+          <h3>Load Unpacked in Browser</h3>
+          <p>Open <code>chrome://extensions</code> or <code>edge://extensions</code>, turn on <strong>Developer mode</strong>, click <strong>Load unpacked</strong>, and pick the extracted folder.</p>
         </article>
         <article className="panel step-card">
           <span className="step-number">03</span>
           <h3>Verify Heartbeat &amp; Sync</h3>
-          <p>Open extension <strong>Settings</strong>, verify Backend API URL (<code>http://127.0.0.1:8000</code>), and click <strong>Sync &amp; Send Heartbeat Now</strong>.</p>
+          <p>Open extension <strong>Settings</strong>, set Backend API URL (<code>http://127.0.0.1:8000</code> locally or your Render URL), and click <strong>Sync &amp; Send Heartbeat Now</strong>.</p>
         </article>
       </div>
 

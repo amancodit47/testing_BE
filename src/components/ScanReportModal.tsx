@@ -1,55 +1,5 @@
 import { Download, ShieldAlert, ShieldCheck, AlertTriangle, X } from 'lucide-react';
-import type { CompleteScanResult } from '../services/platformApi';
-
-export function downloadScanReport(scan: CompleteScanResult, format: 'json' | 'md' = 'md') {
-  const filenameBase = `${scan.scan_id || 'spot-the-fake-report'}`;
-  if (format === 'json') {
-    const blob = new Blob([JSON.stringify(scan, null, 2)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${filenameBase}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    return;
-  }
-
-  const reasonsMd = scan.reasons.map(r => `- ${r}`).join('\n') || '- None';
-  const attrsMd = (scan.feature_attributions || [])
-    .map(a => `- \`${a.feature}\` (value=${a.value}): ${a.contribution >= 0 ? '+' : ''}${a.contribution} (${a.direction})`)
-    .join('\n') || '- Not applicable';
-
-  const md = [
-    `# Spot the Fake — Security Scan Report`,
-    ``,
-    `- **Scan ID:** \`${scan.scan_id}\``,
-    `- **Timestamp:** ${scan.timestamp}`,
-    `- **Target / Hostname:** ${scan.hostname || scan.target_url || 'Text/Screenshot submission'}`,
-    `- **Classification:** **${scan.classification}**`,
-    `- **Risk Score:** **${scan.risk_score} / 100** (${scan.risk_level})`,
-    `- **Model Confidence:** ${(scan.model_confidence * 100).toFixed(1)}%`,
-    `- **Policy Decision:** ${scan.allowed ? 'Allowed' : 'Blocked'}`,
-    ``,
-    `## Detection Reasons`,
-    reasonsMd,
-    ``,
-    `## Domain Intelligence`,
-    `- **Domain:** ${scan.domain_intelligence?.domain || 'Unknown'}`,
-    `- **Domain Age:** ${scan.domain_intelligence?.domain_age_days != null ? `${scan.domain_intelligence.domain_age_days} days` : 'Unknown'}`,
-    `- **Registration Risk:** ${scan.domain_intelligence?.domain_age_risk || 'UNKNOWN'}`,
-    ``,
-    `## Explainable AI Feature Attributions`,
-    attrsMd,
-  ].join('\n');
-
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${filenameBase}.md`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadScanReport, type CompleteScanResult } from '../services/platformApi';
 
 export default function ScanReportModal({ scan, onClose }: { scan: CompleteScanResult; onClose: () => void }) {
   const Icon = scan.risk_level === 'HIGH' ? ShieldAlert : scan.risk_level === 'MEDIUM' ? AlertTriangle : ShieldCheck;

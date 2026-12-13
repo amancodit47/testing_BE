@@ -1,4 +1,18 @@
-const UPSTREAM_ORIGIN = 'https://spot-the-fake-api-ezwr.onrender.com';
+const DEFAULT_UPSTREAM_ORIGIN = 'https://spot-the-fake-api-ezwr.onrender.com';
+
+function resolveUpstreamOrigin() {
+  const configured = typeof process !== 'undefined' ? process.env?.BACKEND_ORIGIN?.trim() : '';
+  if (!configured) return DEFAULT_UPSTREAM_ORIGIN;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) {
+      return parsed.origin;
+    }
+  } catch { /* fall back to default */ }
+  return DEFAULT_UPSTREAM_ORIGIN;
+}
+
+const UPSTREAM_ORIGIN = resolveUpstreamOrigin();
 const UPSTREAM_TIMEOUT_MS = 12_000;
 const MAX_UPSTREAM_RESPONSE_BYTES = 4 * 1024 * 1024;
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
