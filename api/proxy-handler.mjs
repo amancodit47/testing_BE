@@ -1,4 +1,4 @@
-const DEFAULT_UPSTREAM_ORIGIN = 'https://spot-the-fake-api-ezwr.onrender.com';
+const DEFAULT_UPSTREAM_ORIGIN = 'https://testing-be-indol.vercel.app';
 
 function resolveUpstreamOrigin() {
   const configured = typeof process !== 'undefined' ? process.env?.BACKEND_ORIGIN?.trim() : '';

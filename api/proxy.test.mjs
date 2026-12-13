@@ -79,7 +79,7 @@ test('unsupported methods, paths, and dynamic destinations are rejected', async 
 
   assert.equal(method.status, 405);
   assert.equal(path.status, 404);
-  assert.equal(configured.upstreamOrigin, 'https://spot-the-fake-api-ezwr.onrender.com');
+  assert.equal(configured.upstreamOrigin, 'https://testing-be-indol.vercel.app');
   assert.equal(fetchCalled, false);
 });
 
